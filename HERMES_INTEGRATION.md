@@ -282,15 +282,19 @@ Back up: Postgres volume + `data/media` directory.
 
 ### `docker/Dockerfile.api`
 
-- Base `node:22-bookworm-slim` (+ `curl` for healthchecks)
-- Copies `packages/*` and `apps/publish-api` (not `publish-mcp`)
-- Runs `npm ci`, `db:generate`, workspace build
+- Base `node:22-bookworm-slim` (+ `curl` for `/ready` healthchecks)
+- Copies `tsconfig.base.json`, all `packages/*`, `apps/publish-api`, and minimal `apps/publish-mcp` (workspace `npm ci` only)
+- Runs `npm ci` → `npm run db:generate` → **dependency-ordered** `npm run build:packages` → `npm run build -w @social-publish/publish-api`
 - **CMD:** `node apps/publish-api/dist/main.js`
+
+Root `npm run build` compiles packages before apps (`contracts` → `platform-adapters` → `db` → `core` → `publish-api` / `publish-mcp`). Docker does not use `npm run build --workspaces --if-present` (alphabetical order breaks TypeScript resolution).
 
 ### `docker/Dockerfile.mcp-runtime`
 
 - Multi-stage build → Linux bundle under `mcp-runtime-bundle/` (BuildKit local export)
-- Contains `apps/publish-mcp/dist`, `packages/contracts/dist`, production `node_modules`
+- Copies `tsconfig.base.json`, all `packages/*`, full `apps/publish-mcp`, minimal `apps/publish-api` manifest (workspace install)
+- `npm ci` → `npm run build -w @social-publish/contracts -w @social-publish/publish-mcp` → `assemble-mcp-runtime.mjs`
+- Contains `apps/publish-mcp/dist`, `packages/contracts/dist`, production `node_modules` (Linux)
 - **No** API secrets on disk
 
 ### `docker/compose.yml` (local)
@@ -314,7 +318,7 @@ Back up: Postgres volume + `data/media` directory.
 
 | Item | Ready? |
 |------|--------|
-| API image builds | Yes |
+| API image builds (ordered TS + `tsconfig.base.json` in image) | Yes (after `build:packages` fix) |
 | Postgres healthcheck | Yes |
 | API healthcheck in compose | Yes |
 | MCP runtime bundle (Linux) | `npm run build:mcp-runtime:linux` |
@@ -422,21 +426,27 @@ cp .env.example .env
 # Edit: POSTGRES_*, MCP_SERVICE_TOKEN, ADMIN_API_TOKEN, APPROVAL_API_KEY, LIVE_PUBLISH_ENABLED=false
 mkdir -p data/media
 
-# 2. Build MCP bundle for Hermes mount (does not include API secrets)
+# 2. (Optional) Validate monorepo build on the VPS before Docker
+npm ci
+npm run db:generate
+npm run build
+npm test
+
+# 3. Build MCP bundle for Hermes mount (Linux node_modules; does not include API secrets)
 npm run build:mcp-runtime:linux
 
-# 3. Start API + Postgres
+# 4. Start API + Postgres (image runs db:generate + ordered TypeScript build)
 docker compose -f docker-compose.hostinger.yml up -d --build
 
-# 4. Migrations
+# 5. Migrations (required after each deploy that changes schema)
 docker compose -f docker-compose.hostinger.yml exec publish-api \
   npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma
 
-# 5. Verify (host)
+# 6. Verify (host)
 curl -fsS http://127.0.0.1:8090/health
 curl -fsS http://127.0.0.1:8090/ready
 
-# 6. Verify from Hermes network namespace (optional)
+# 7. Verify from Hermes network namespace (optional)
 docker run --rm --network content-network curlimages/curl:8.5.0 \
   -fsS http://publish-api:8090/ready
 ```

@@ -3,10 +3,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends curl \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
+COPY tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/publish-api ./apps/publish-api
+# Required so `npm ci` resolves the full workspace graph (MCP app is not started in this image).
+COPY apps/publish-mcp/package.json apps/publish-mcp/tsconfig.json ./apps/publish-mcp/
+COPY apps/publish-mcp/src ./apps/publish-mcp/src
 RUN npm ci
-RUN npm run db:generate
-RUN npm run build --workspaces --if-present
+RUN npm run build:packages && npm run build -w @social-publish/publish-api
 CMD ["node", "apps/publish-api/dist/main.js"]
