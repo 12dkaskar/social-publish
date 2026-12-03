@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Social Publish — Approval</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+      textarea { width: 100%; min-height: 200px; }
+      pre { background: #f4f4f5; padding: 1rem; overflow: auto; }
+      .row { margin: 1rem 0; }
+      label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Publication approval</h1>
+    <p>Trusted local UI only — not exposed to Hermes MCP.</p>
+    <div class="row">
+      <label for="apiKey">Approval API key</label>
+      <input id="apiKey" type="password" style="width: 100%" />
+    </div>
+    <div class="row">
+      <label for="draftId">Draft ID</label>
+      <input id="draftId" type="text" style="width: 100%" />
+    </div>
+    <div class="row">
+      <button type="button" id="loadBtn">Load draft</button>
+    </div>
+    <pre id="preview"></pre>
+    <div class="row">
+      <button type="button" id="approveBtn">Approve exact version</button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="allowMcp" /> Allow Hermes MCP trigger (5 min window)</label>
+    </div>
+    <div class="row">
+      <button type="button" id="authorizeBtn">Authorize publication</button>
+      <button type="button" id="publishBtn">Publish now (UI)</button>
+    </div>
+    <pre id="result"></pre>
+    <script>
+      const headers = () => ({
+        Authorization: "Bearer " + document.getElementById("apiKey").value,
+        "Content-Type": "application/json",
+      });
+      let current = null;
+      document.getElementById("loadBtn").onclick = async () => {
+        const id = document.getElementById("draftId").value;
+        const res = await fetch("/v1/approval/drafts/" + id, { headers: headers() });
+        current = await res.json();
+        document.getElementById("preview").textContent = JSON.stringify(current, null, 2);
+      };
+      document.getElementById("approveBtn").onclick = async () => {
+        if (!current) return;
+        const res = await fetch("/v1/approval/drafts/" + current.draft_id + "/approve", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({
+            version: current.version,
+            body_sha256: current.body_sha256,
+            media_fingerprint_sha256: current.media_fingerprint_sha256,
+          }),
+        });
+        document.getElementById("result").textContent = await res.text();
+      };
+      document.getElementById("authorizeBtn").onclick = async () => {
+        if (!current) return;
+        const res = await fetch(
+          "/v1/approval/drafts/" + current.draft_id + "/authorize-publish",
+          {
+            method: "POST",
+            headers: headers(),
+            body: JSON.stringify({
+              ttl_seconds: 300,
+              allow_mcp_trigger: document.getElementById("allowMcp").checked,
+            }),
+          },
+        );
+        document.getElementById("result").textContent = await res.text();
+      };
+      document.getElementById("publishBtn").onclick = async () => {
+        if (!current) return;
+        const res = await fetch("/v1/approval/drafts/" + current.draft_id + "/publish", {
+          method: "POST",
+          headers: headers(),
+        });
+        document.getElementById("result").textContent = await res.text();
+      };
+    </script>
+  </body>
+</html>

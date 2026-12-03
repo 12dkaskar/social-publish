@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.git
+.env
+.env.*
+!.env.example
+data/media/**
+!data/media/.gitkeep
+mcp-runtime-bundle
+coverage
+*.log
+.cursor
+agent-transcripts

@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-social_publish}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-social_publish}
+      POSTGRES_DB: ${POSTGRES_DB:-social_publish}
+    ports:
+      - "5433:5432"
+    volumes:
+      - social_publish_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U social_publish"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  publish-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    environment:
+      NODE_ENV: production
+      PORT: 8090
+      DATABASE_URL: postgresql://${POSTGRES_USER:-social_publish}:${POSTGRES_PASSWORD:-social_publish}@postgres:5432/${POSTGRES_DB:-social_publish}
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-dev-mcp-token-min-16-chars}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-dev-admin-token-min-16-chars}
+      APPROVAL_API_KEY: ${APPROVAL_API_KEY:-dev-approval-key-min-16-ch}
+      LIVE_PUBLISH_ENABLED: ${LIVE_PUBLISH_ENABLED:-false}
+      DUPLICATE_WINDOW_DAYS: 30
+      MEDIA_ROOT: /data/media
+      LINKEDIN_ACCESS_TOKEN: ${LINKEDIN_ACCESS_TOKEN:-}
+      LINKEDIN_MEMBER_NETWORK_VISIBILITY: ${LINKEDIN_MEMBER_NETWORK_VISIBILITY:-CONNECTIONS}
+    ports:
+      - "8090:8090"
+    volumes:
+      - ../data/media:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  social_publish_pg:

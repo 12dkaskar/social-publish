@@ -1,0 +1,25 @@
+export class AppError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly httpStatus = 400,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
+export const Codes = {
+  DRAFT_NOT_FOUND: "DRAFT_NOT_FOUND",
+  VERSION_MISMATCH: "VERSION_MISMATCH",
+  APPROVAL_REQUIRED: "APPROVAL_REQUIRED",
+  AUTHORIZATION_EXPIRED: "AUTHORIZATION_EXPIRED",
+  AUTHORIZATION_REQUIRED: "AUTHORIZATION_REQUIRED",
+  MCP_PUBLISH_NOT_ALLOWED: "MCP_PUBLISH_NOT_ALLOWED",
+  DUPLICATE_POST: "DUPLICATE_POST",
+  HASH_MISMATCH: "HASH_MISMATCH",
+  MEDIA_NOT_FOUND: "MEDIA_NOT_FOUND",
+  PLATFORM_ACCOUNT_NOT_FOUND: "PLATFORM_ACCOUNT_NOT_FOUND",
+  MEDIA_PUBLISH_NOT_SUPPORTED: "MEDIA_PUBLISH_NOT_SUPPORTED",
+} as const;

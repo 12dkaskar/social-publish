@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+data/media/*
+!data/media/.gitkeep
+mcp-runtime-bundle/
+*.log
+coverage/
+*.pem
+*.key
+credentials.json
+secrets/

@@ -1,0 +1,27 @@
+{
+  "name": "social-publish",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "npm run generate -w @social-publish/db",
+    "db:migrate": "npm run migrate:dev -w @social-publish/db",
+    "dev:api": "npm run dev -w @social-publish/publish-api",
+    "dev:mcp": "npm run dev -w @social-publish/publish-mcp",
+    "build:mcp-runtime": "npm run build -w @social-publish/contracts -w @social-publish/publish-mcp && node scripts/assemble-mcp-runtime.mjs",
+    "build:mcp-runtime:linux": "docker build -f docker/Dockerfile.mcp-runtime --target export -o type=local,dest=./mcp-runtime-bundle ."
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
