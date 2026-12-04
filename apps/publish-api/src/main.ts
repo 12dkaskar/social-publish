@@ -10,12 +10,11 @@ import {
   loadConfig,
   MediaService,
   PublicationService,
-  AppError,
 } from "@social-publish/core";
 import { registerApprovalRoutes } from "./routes/approval.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerInternalRoutes } from "./routes/internal.js";
-import { errorHandler } from "./plugins/error-handler.js";
+import { registerAppErrorHandler } from "./plugins/error-handler.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -58,7 +57,6 @@ async function main() {
   app.decorate("config", config);
   app.decorate("services", { drafts, approvals, media, publications, db });
 
-  await app.register(errorHandler);
   await registerHealthRoutes(app);
   await registerInternalRoutes(app);
   await registerApprovalRoutes(app);
@@ -69,19 +67,7 @@ async function main() {
     prefix: "/approval/",
   });
 
-  app.setErrorHandler((err, req, reply) => {
-    if (err instanceof AppError) {
-      return reply.status(err.httpStatus).send({
-        error: { code: err.code, message: err.message, details: err.details },
-        correlation_id: req.id,
-      });
-    }
-    req.log.error(err);
-    return reply.status(500).send({
-      error: { code: "INTERNAL", message: "Internal server error" },
-      correlation_id: req.id,
-    });
-  });
+  registerAppErrorHandler(app);
 
   await app.listen({ port: config.port, host: "0.0.0.0" });
 }

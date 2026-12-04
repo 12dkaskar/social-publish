@@ -4,8 +4,8 @@ import {
   CreateDraftInput,
   GetDraftStatusInput,
   GetPublicationStatusInput,
-  ListPublicationsInput,
-  PreviewDraftInput,
+  ListPublicationsQueryInput,
+  PreviewDraftQueryInput,
   RequestPublicationInput,
   UpdateDraftInput,
 } from "@social-publish/contracts";
@@ -37,11 +37,9 @@ export async function registerInternalRoutes(app: FastifyInstance) {
 
   app.get("/v1/internal/drafts/:draftId/preview", { preHandler: auth }, async (req, reply) => {
     const draftId = (req.params as { draftId: string }).draftId;
-    const query = PreviewDraftInput.parse({
+    const query = PreviewDraftQueryInput.parse({
       draft_id: draftId,
-      version: (req.query as { version?: string }).version
-        ? Number((req.query as { version?: string }).version)
-        : undefined,
+      ...(req.query as object),
     });
 
     const draft = await app.services.db.draft.findUnique({
@@ -172,7 +170,7 @@ export async function registerInternalRoutes(app: FastifyInstance) {
   });
 
   app.get("/v1/internal/publications", { preHandler: auth }, async (req, reply) => {
-    const query = ListPublicationsInput.parse(req.query);
+    const query = ListPublicationsQueryInput.parse(req.query);
     const jobs = await app.services.db.publicationJob.findMany({
       where: {
         draftId: query.draft_id,
