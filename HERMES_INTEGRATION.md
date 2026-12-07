@@ -99,6 +99,12 @@ Hermes spawns **stdio MCP** from the **mcp-runtime bundle** (no LinkedIn/DB/appr
 - **Hermes parallelism:** `supports_parallel_tool_calls: false` recommended (see §13)
 - **API errors:** Failed publish-api calls surface as tool results with `isError: true` and JSON `{ error: { http_status, code, message, retryable } }` (no credentials or `Authorization` headers). Example: `AUTHORIZATION_REQUIRED` preserves **HTTP 412**, not a generic 500.
 
+### Domain error mapping (`publish-api`)
+
+- **Envelope:** `{ "error": { "code", "message", "details?" }, "correlation_id" }` on non-2xx responses.
+- **Bootstrap order:** `registerAppErrorHandler` runs in `apps/publish-api/src/app.ts` **before** route registration and **before** `@fastify/static`. If routes (or `@fastify/static`) are registered first and `setErrorHandler` runs last, Fastify keeps the default handler for API routes — domain errors such as `AUTHORIZATION_REQUIRED` incorrectly become **HTTP 500** with `API_ERROR` / `retryable: true` in MCP (regression fixed post-`4298fb2`).
+- **Recognition:** `isAppError` in `@social-publish/core` maps `AppError` by shape as well as `instanceof` (defense in depth).
+
 ---
 
 ## 4. Supported MCP transport
@@ -450,6 +456,14 @@ curl -fsS http://127.0.0.1:8090/ready
 # 7. Verify from Hermes network namespace (optional)
 docker run --rm --network content-network curlimages/curl:8.5.0 \
   -fsS http://publish-api:8090/ready
+
+# 8. Domain error probe — unauthorized publication must be HTTP 412 (not 500)
+# Use a draft that has approval but no active publication authorization (typical pre-authorize state).
+curl -sS -w "\nHTTP_STATUS:%{http_code}\n" -X POST http://127.0.0.1:8090/v1/internal/publications \
+  -H "Authorization: Bearer ${MCP_SERVICE_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"draft_id":"YOUR_DRAFT_UUID","version":1,"client_request_id":"deploy-probe-01"}'
+# Expect: HTTP_STATUS:412 and {"error":{"code":"AUTHORIZATION_REQUIRED","message":"Publication authorization required"},...}
 ```
 
 ### Hermes volume mount (do not change Hermes image — only add mount + MCP config)
@@ -472,6 +486,21 @@ docker compose -f docker-compose.hostinger.yml up -d publish-api
 ```
 
 Human flow: Approval UI → Approve → Authorize → **Publish now** (UI). MCP `request_publication` only if authorization has `allow_mcp_trigger: true`.
+
+### Rollback (API only)
+
+No database migration is required for the domain-error mapping fix.
+
+```bash
+cd /opt/social-publish
+git checkout 4298fb2   # or previous known-good commit
+docker compose -f docker-compose.hostinger.yml up -d --build publish-api
+docker compose -f docker-compose.hostinger.yml exec publish-api \
+  npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma
+curl -fsS http://127.0.0.1:8090/ready
+```
+
+MCP runtime bundle does **not** need rebuilding for this API-only fix unless you also changed `apps/publish-mcp`.
 
 ---
 

@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
-import { AppError } from "@social-publish/core";
+import { isAppError } from "@social-publish/core";
 
 export function registerAppErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err, req, reply) => {
-    if (err instanceof AppError) {
+    if (isAppError(err)) {
       return reply.status(err.httpStatus).send({
         error: { code: err.code, message: err.message, details: err.details },
         correlation_id: req.id,

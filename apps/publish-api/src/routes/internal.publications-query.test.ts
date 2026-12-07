@@ -33,8 +33,8 @@ async function createTestApp() {
       publicationJob: { findMany },
     } as unknown as PrismaClient,
   });
-  await registerInternalRoutes(app);
   registerAppErrorHandler(app);
+  await registerInternalRoutes(app);
   return { app, findMany };
 }
 

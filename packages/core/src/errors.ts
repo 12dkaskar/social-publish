@@ -10,6 +10,19 @@ export class AppError extends Error {
   }
 }
 
+/** Recognize AppError even when `instanceof` fails (duplicate module instances). */
+export function isAppError(err: unknown): err is AppError {
+  if (err instanceof AppError) return true;
+  if (typeof err !== "object" || err === null) return false;
+  const candidate = err as AppError;
+  return (
+    candidate.name === "AppError" &&
+    typeof candidate.code === "string" &&
+    typeof candidate.httpStatus === "number" &&
+    typeof candidate.message === "string"
+  );
+}
+
 export const Codes = {
   DRAFT_NOT_FOUND: "DRAFT_NOT_FOUND",
   VERSION_MISMATCH: "VERSION_MISMATCH",
