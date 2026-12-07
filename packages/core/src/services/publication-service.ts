@@ -2,8 +2,11 @@ import type { PrismaClient, PublicationJobStatus } from "@social-publish/db";
 import type { LinkedInAdapter } from "@social-publish/platform-adapters";
 import type { AppConfig } from "../config.js";
 import { AppError, Codes } from "../errors.js";
+import { isPrismaUniqueViolation } from "../prisma-utils.js";
 import { DraftService } from "./draft-service.js";
 import { ApprovalService } from "./approval-service.js";
+
+const IN_FLIGHT_STATUSES: PublicationJobStatus[] = ["executing", "ambiguous"];
 
 export class PublicationService {
   constructor(
@@ -116,20 +119,45 @@ export class PublicationService {
       return { ...out, duplicate_blocked: true };
     }
 
-    const dryRun = !this.config.livePublishEnabled;
-    let job = await this.db.publicationJob.create({
-      data: {
-        draftId: params.draftId,
-        platformAccountId: draft.platformAccountId,
-        version: params.version,
-        bodySha256: versionRow.bodySha256,
-        idempotencyKey: params.clientRequestId,
-        triggeredBy: params.triggeredBy,
-        status: "executing",
-        dryRun,
-        startedAt: new Date(),
-      },
+    await this.assertPublicationNotBlocked({
+      draftId: params.draftId,
+      version: params.version,
+      bodySha256: versionRow.bodySha256,
+      platformAccountId: draft.platformAccountId,
     });
+
+    const dryRun = !this.config.livePublishEnabled;
+    let job: { id: string };
+    try {
+      job = await this.db.publicationJob.create({
+        data: {
+          draftId: params.draftId,
+          platformAccountId: draft.platformAccountId,
+          version: params.version,
+          bodySha256: versionRow.bodySha256,
+          idempotencyKey: params.clientRequestId,
+          triggeredBy: params.triggeredBy,
+          status: "executing",
+          dryRun,
+          startedAt: new Date(),
+        },
+      });
+    } catch (err: unknown) {
+      if (isPrismaUniqueViolation(err)) {
+        await this.assertPublicationNotBlocked({
+          draftId: params.draftId,
+          version: params.version,
+          bodySha256: versionRow.bodySha256,
+          platformAccountId: draft.platformAccountId,
+        });
+        throw new AppError(
+          Codes.PUBLICATION_IN_PROGRESS,
+          "Another publication is already in progress for this draft version or content",
+          409,
+        );
+      }
+      throw err;
+    }
 
     let status: PublicationJobStatus = dryRun ? "dry_run_complete" : "succeeded";
     let platformPostId: string | undefined;
@@ -180,14 +208,83 @@ export class PublicationService {
     });
 
     if (status !== "ambiguous" && status !== "failed") {
-      await this.db.publicationAuthorization.update({
-        where: { id: authorization.id },
+      await this.db.publicationAuthorization.updateMany({
+        where: { id: authorization.id, status: "active", consumedAt: null },
         data: { status: "consumed", consumedAt: new Date() },
       });
     }
 
     const output = this.toOutput(finishedJob);
     return { ...output, duplicate_blocked: false };
+  }
+
+  private async assertPublicationNotBlocked(params: {
+    draftId: string;
+    version: number;
+    bodySha256: string;
+    platformAccountId: string;
+  }) {
+    const ambiguousOnDraft = await this.db.publicationJob.findFirst({
+      where: { draftId: params.draftId, status: "ambiguous" },
+      orderBy: { createdAt: "desc" },
+    });
+    if (ambiguousOnDraft) {
+      throw new AppError(
+        Codes.AMBIGUOUS_PUBLICATION_UNRESOLVED,
+        "A prior publication for this draft has an ambiguous outcome; reconcile before publishing again",
+        409,
+        { publication_job_id: ambiguousOnDraft.id },
+      );
+    }
+
+    const ambiguousContent = await this.db.publicationJob.findFirst({
+      where: {
+        bodySha256: params.bodySha256,
+        platformAccountId: params.platformAccountId,
+        status: "ambiguous",
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (ambiguousContent) {
+      throw new AppError(
+        Codes.AMBIGUOUS_PUBLICATION_UNRESOLVED,
+        "A prior publication for this content and destination has an ambiguous outcome; reconcile before publishing again",
+        409,
+        { publication_job_id: ambiguousContent.id },
+      );
+    }
+
+    const inFlightDraft = await this.db.publicationJob.findFirst({
+      where: {
+        draftId: params.draftId,
+        version: params.version,
+        status: { in: IN_FLIGHT_STATUSES },
+      },
+    });
+    if (inFlightDraft) {
+      throw new AppError(
+        Codes.PUBLICATION_IN_PROGRESS,
+        "A publication is already in progress for this draft version",
+        409,
+        { publication_job_id: inFlightDraft.id },
+      );
+    }
+
+    const inFlightContent = await this.db.publicationJob.findFirst({
+      where: {
+        bodySha256: params.bodySha256,
+        platformAccountId: params.platformAccountId,
+        status: { in: IN_FLIGHT_STATUSES },
+      },
+    });
+    if (inFlightContent) {
+      throw new AppError(
+        Codes.CONTENT_PUBLICATION_IN_PROGRESS,
+        "A publication with the same content is already in progress for this destination account",
+        409,
+        { publication_job_id: inFlightContent.id },
+      );
+    }
   }
 
   private async findDuplicate(bodySha256: string, platformAccountId: string) {

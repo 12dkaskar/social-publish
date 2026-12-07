@@ -97,6 +97,7 @@ Hermes spawns **stdio MCP** from the **mcp-runtime bundle** (no LinkedIn/DB/appr
 - **Default API base:** `PUBLISH_API_URL` or `http://127.0.0.1:8090`
 - **Tool annotations:** `readOnlyHint` on read tools; `destructiveHint: true` on `request_publication`
 - **Hermes parallelism:** `supports_parallel_tool_calls: false` recommended (see §13)
+- **API errors:** Failed publish-api calls surface as tool results with `isError: true` and JSON `{ error: { http_status, code, message, retryable } }` (no credentials or `Authorization` headers). Example: `AUTHORIZATION_REQUIRED` preserves **HTTP 412**, not a generic 500.
 
 ---
 
@@ -583,8 +584,10 @@ Attach **existing Hermes** to `content-network` (Hermes compose / run command �
 
 - `LIVE_PUBLISH_ENABLED=false` → jobs end `dry_run_complete` without HTTP POST to LinkedIn.
 - `true` + valid `LINKEDIN_ACCESS_TOKEN` → `GET /v2/userinfo`, `POST /v2/ugcPosts`, text only.
-- Duplicate detection: same `body_sha256` + destination within `DUPLICATE_WINDOW_DAYS`.
-- Timeout on POST → `ambiguous` status, **no auto-retry**.
+- Duplicate detection: same `body_sha256` + destination within `DUPLICATE_WINDOW_DAYS` (live successes only; dry-run history is excluded).
+- **Concurrency:** PostgreSQL partial unique indexes ensure at most one `executing` or `ambiguous` job per `(draft_id, version)` and per `(body_sha256, platform_account_id)`. Parallel `client_request_id` values cannot invoke LinkedIn twice for the same in-flight publication.
+- **Ambiguous outcomes:** Timeout on POST → job status `ambiguous`, authorization **not** consumed, **no** auto-retry. New publication requests (even with a new `client_request_id`) are rejected with **`AMBIGUOUS_PUBLICATION_UNRESOLVED`** (409) until the ambiguous job is reconciled out of band.
+- In-flight conflicts return **`PUBLICATION_IN_PROGRESS`** or **`CONTENT_PUBLICATION_IN_PROGRESS`** (409).
 - `PlatformAccount.account_key` is a **label** only; author URN comes from token `userinfo.sub`.
 
 ---
@@ -621,7 +624,7 @@ Attaching media is allowed for preview/approval; **publish is blocked** so text-
 ### Deployment blockers (before production Hermes loop)
 
 1. **`content-network`** exists and Hermes is attached.
-2. **Run migrations** after every API deploy.
+2. **Run migrations** after every API deploy (includes `20251204193000_publication_concurrency_guards` partial unique indexes).
 3. **Rebuild MCP bundle** (`build:mcp-runtime:linux`) and remount read-only in Hermes.
 4. **Bootstrap** `destination_account_id` via admin API (`ADMIN_API_TOKEN`) before `create_draft`.
 5. **Remove media** from drafts before publish (or wait for image/video adapter).

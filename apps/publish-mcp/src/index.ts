@@ -12,32 +12,24 @@ import {
   RequestPublicationInput,
   UpdateDraftInput,
 } from "@social-publish/contracts";
+import { ZodError } from "zod";
+import { ApiClientError, apiRequest, formatApiClientError } from "./api-client.js";
 
 const apiUrl = process.env.PUBLISH_API_URL ?? "http://127.0.0.1:8090";
-const token = process.env.MCP_SERVICE_TOKEN;
+const mcpServiceToken = process.env.MCP_SERVICE_TOKEN;
 
-if (!token) {
+if (!mcpServiceToken) {
   console.error("MCP_SERVICE_TOKEN is required");
   process.exit(1);
 }
+
+const resolvedMcpToken: string = mcpServiceToken;
 
 async function api<T>(
   path: string,
   init?: { method?: string; body?: unknown },
 ): Promise<T> {
-  const res = await fetch(`${apiUrl}${path}`, {
-    method: init?.method ?? "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: init?.body != null ? JSON.stringify(init.body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(text || res.statusText);
-  }
-  return JSON.parse(text) as T;
+  return apiRequest<T>(apiUrl, resolvedMcpToken, path, init);
 }
 
 function registerZodTool<T extends z.ZodObject<z.ZodRawShape>>(
@@ -59,11 +51,43 @@ function registerZodTool<T extends z.ZodObject<z.ZodRawShape>>(
       },
     },
     async (args) => {
-      const parsed = schema.parse(args);
-      const data = await handler(parsed);
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
-      };
+      try {
+        const parsed = schema.parse(args);
+        const data = await handler(parsed);
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+        };
+      } catch (err: unknown) {
+        if (err instanceof ApiClientError) {
+          return {
+            isError: true,
+            content: [{ type: "text" as const, text: formatApiClientError(err) }],
+          };
+        }
+        if (err instanceof ZodError) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify(
+                  {
+                    error: {
+                      http_status: 400,
+                      code: "INVALID_REQUEST",
+                      message: "Invalid tool arguments",
+                      retryable: false,
+                    },
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
+        }
+        throw err;
+      }
     },
   );
 }
