@@ -62,4 +62,22 @@ describe("apiRequest error propagation", () => {
     expect(inferRetryable(412, "AUTHORIZATION_REQUIRED")).toBe(false);
     expect(inferRetryable(409, "PUBLICATION_IN_PROGRESS")).toBe(true);
   });
+
+  it("omits Content-Type when there is no JSON request body", async () => {
+    let capturedHeaders: HeadersInit | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((_url, init) => {
+        capturedHeaders = init?.headers;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () => "{}",
+        });
+      }),
+    );
+
+    await apiRequest("http://127.0.0.1:8090", "token123456789012", "/v1/internal/drafts/d1");
+    expect(capturedHeaders).toEqual({ Authorization: "Bearer token123456789012" });
+  });
 });

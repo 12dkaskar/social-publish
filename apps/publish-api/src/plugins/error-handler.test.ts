@@ -55,4 +55,57 @@ describe("registerAppErrorHandler", () => {
     expect(res.statusCode).toBe(500);
     await app.close();
   });
+
+  it("returns HTTP 400 for empty application/json body (FST_ERR_CTP_EMPTY_JSON_BODY)", async () => {
+    const app = Fastify({ logger: false });
+    registerAppErrorHandler(app);
+    app.post("/probe", async () => ({}));
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/probe",
+      headers: { "content-type": "application/json" },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = res.json() as { error: { code: string }; correlation_id: string };
+    expect(body.error.code).toBe("INVALID_REQUEST");
+    expect(body.correlation_id).toBeTruthy();
+    await app.close();
+  });
+
+  it("returns HTTP 400 for malformed JSON body", async () => {
+    const app = Fastify({ logger: false });
+    registerAppErrorHandler(app);
+    app.post("/probe", async () => ({}));
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/probe",
+      headers: { "content-type": "application/json" },
+      payload: "{",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: "INVALID_REQUEST", message: "Invalid JSON body" } });
+    await app.close();
+  });
+
+  it("returns HTTP 415 for unsupported media type", async () => {
+    const app = Fastify({ logger: false });
+    registerAppErrorHandler(app);
+    app.post(
+      "/probe",
+      { schema: { body: { type: "object", properties: { ok: { type: "boolean" } } } } },
+      async () => ({}),
+    );
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/probe",
+      headers: { "content-type": "text/xml" },
+      payload: "<x/>",
+    });
+    expect(res.statusCode).toBe(415);
+    expect(res.json()).toMatchObject({ error: { code: "UNSUPPORTED_MEDIA_TYPE" } });
+    await app.close();
+  });
 });

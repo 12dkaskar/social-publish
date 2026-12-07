@@ -38,14 +38,17 @@
     </div>
     <pre id="result"></pre>
     <script>
-      const headers = () => ({
-        Authorization: "Bearer " + document.getElementById("apiKey").value,
+      // Header helpers mirror apps/publish-api/src/approval-dashboard-http.ts
+      const apiKey = () => document.getElementById("apiKey").value;
+      const authHeaders = () => ({ Authorization: "Bearer " + apiKey() });
+      const jsonAuthHeaders = () => ({
+        ...authHeaders(),
         "Content-Type": "application/json",
       });
       let current = null;
       document.getElementById("loadBtn").onclick = async () => {
         const id = document.getElementById("draftId").value;
-        const res = await fetch("/v1/approval/drafts/" + id, { headers: headers() });
+        const res = await fetch("/v1/approval/drafts/" + id, { headers: authHeaders() });
         current = await res.json();
         document.getElementById("preview").textContent = JSON.stringify(current, null, 2);
       };
@@ -53,7 +56,7 @@
         if (!current) return;
         const res = await fetch("/v1/approval/drafts/" + current.draft_id + "/approve", {
           method: "POST",
-          headers: headers(),
+          headers: jsonAuthHeaders(),
           body: JSON.stringify({
             version: current.version,
             body_sha256: current.body_sha256,
@@ -68,7 +71,7 @@
           "/v1/approval/drafts/" + current.draft_id + "/authorize-publish",
           {
             method: "POST",
-            headers: headers(),
+            headers: jsonAuthHeaders(),
             body: JSON.stringify({
               ttl_seconds: 300,
               allow_mcp_trigger: document.getElementById("allowMcp").checked,
@@ -81,7 +84,7 @@
         if (!current) return;
         const res = await fetch("/v1/approval/drafts/" + current.draft_id + "/publish", {
           method: "POST",
-          headers: headers(),
+          headers: authHeaders(),
         });
         document.getElementById("result").textContent = await res.text();
       };

@@ -33,12 +33,15 @@ export async function apiRequest<T>(
   path: string,
   init?: { method?: string; body?: unknown },
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (init?.body != null) {
+    headers["Content-Type"] = "application/json";
+  }
   const res = await fetch(`${apiUrl}${path}`, {
     method: init?.method ?? "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers,
     body: init?.body != null ? JSON.stringify(init.body) : undefined,
   });
   const text = await res.text();
